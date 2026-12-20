@@ -278,10 +278,11 @@ class _LuminaPlayerScreenState extends ConsumerState<LuminaPlayerScreen> {
   }
 
   Future<void> _openUrl(String url, {Duration? start}) async {
+    final cleanUrl = sanitizeUrlInput(url);
     try {
       await _player.open(
         Media(
-          url,
+          cleanUrl,
           httpHeaders: _buildHttpHeaders(),
           start: start,
         ),

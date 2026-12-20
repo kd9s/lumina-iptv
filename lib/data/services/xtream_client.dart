@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../core/constants/app_constants.dart';
+import '../../core/utils/encoding_utils.dart';
 import '../models/epg_models.dart';
 import '../models/media_models.dart';
 import '../models/playlist_profile.dart';
@@ -16,7 +17,7 @@ class XtreamClient {
   XtreamClient._();
 
   static String normalizeServerUrl(String raw) {
-    var clean = raw.trim();
+    var clean = sanitizeUrlInput(raw);
     if (!RegExp(r'^https?://', caseSensitive: false).hasMatch(clean)) {
       clean = 'http://$clean';
     }
@@ -59,13 +60,14 @@ class XtreamClient {
     }
 
     final base = normalizeServerUrl(profile.serverUrl!);
-    final rawUser = profile.username!.trim();
-    final rawPass = profile.password!.trim();
+    final rawUser = sanitizeInputText(profile.username!);
+    final rawPass = sanitizeInputText(profile.password!);
     final user = Uri.encodeQueryComponent(rawUser);
     final pass = Uri.encodeQueryComponent(rawPass);
-    final ua = (profile.customUserAgent?.trim().isNotEmpty ?? false)
-        ? profile.customUserAgent!.trim()
-        : defaultUserAgent;
+    final ua = (profile.customUserAgent != null &&
+            sanitizeInputText(profile.customUserAgent!).isNotEmpty)
+        ? sanitizeInputText(profile.customUserAgent!)
+        : sanitizeInputText(defaultUserAgent);
     final apiBase = '$base/player_api.php?username=$user&password=$pass';
 
     onStage?.call('auth');
@@ -304,11 +306,14 @@ class XtreamClient {
       return {};
     }
     final base = normalizeServerUrl(profile.serverUrl!);
-    final ua = (profile.customUserAgent?.trim().isNotEmpty ?? false)
-        ? profile.customUserAgent!.trim()
-        : defaultUserAgent;
+    final rawUser = sanitizeInputText(profile.username!);
+    final rawPass = sanitizeInputText(profile.password!);
+    final ua = (profile.customUserAgent != null &&
+            sanitizeInputText(profile.customUserAgent!).isNotEmpty)
+        ? sanitizeInputText(profile.customUserAgent!)
+        : sanitizeInputText(defaultUserAgent);
     final url =
-        '$base/player_api.php?username=${Uri.encodeQueryComponent(profile.username!.trim())}&password=${Uri.encodeQueryComponent(profile.password!.trim())}&action=get_vod_info&vod_id=${Uri.encodeQueryComponent(vodId)}';
+        '$base/player_api.php?username=${Uri.encodeQueryComponent(rawUser)}&password=${Uri.encodeQueryComponent(rawPass)}&action=get_vod_info&vod_id=${Uri.encodeQueryComponent(vodId)}';
 
     final raw = await _getJson(url, ua);
     if (raw is! Map || raw['info'] is! Map) return {};
@@ -344,11 +349,12 @@ class XtreamClient {
       return [];
     }
     final base = normalizeServerUrl(profile.serverUrl!);
-    final rawUser = profile.username!.trim();
-    final rawPass = profile.password!.trim();
-    final ua = (profile.customUserAgent?.trim().isNotEmpty ?? false)
-        ? profile.customUserAgent!.trim()
-        : defaultUserAgent;
+    final rawUser = sanitizeInputText(profile.username!);
+    final rawPass = sanitizeInputText(profile.password!);
+    final ua = (profile.customUserAgent != null &&
+            sanitizeInputText(profile.customUserAgent!).isNotEmpty)
+        ? sanitizeInputText(profile.customUserAgent!)
+        : sanitizeInputText(defaultUserAgent);
     final url =
         '$base/player_api.php?username=${Uri.encodeQueryComponent(rawUser)}&password=${Uri.encodeQueryComponent(rawPass)}&action=get_series_info&series_id=${Uri.encodeQueryComponent(seriesId)}';
 
@@ -436,11 +442,14 @@ class XtreamClient {
       return [];
     }
     final base = normalizeServerUrl(profile.serverUrl!);
-    final ua = (profile.customUserAgent?.trim().isNotEmpty ?? false)
-        ? profile.customUserAgent!.trim()
-        : defaultUserAgent;
+    final rawUser = sanitizeInputText(profile.username!);
+    final rawPass = sanitizeInputText(profile.password!);
+    final ua = (profile.customUserAgent != null &&
+            sanitizeInputText(profile.customUserAgent!).isNotEmpty)
+        ? sanitizeInputText(profile.customUserAgent!)
+        : sanitizeInputText(defaultUserAgent);
     final url =
-        '$base/player_api.php?username=${Uri.encodeQueryComponent(profile.username!.trim())}&password=${Uri.encodeQueryComponent(profile.password!.trim())}&action=get_short_epg&stream_id=${Uri.encodeQueryComponent(streamId)}&limit=10';
+        '$base/player_api.php?username=${Uri.encodeQueryComponent(rawUser)}&password=${Uri.encodeQueryComponent(rawPass)}&action=get_short_epg&stream_id=${Uri.encodeQueryComponent(streamId)}&limit=10';
 
     try {
       final raw = await _getJson(url, ua);

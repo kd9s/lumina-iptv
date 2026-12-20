@@ -57,21 +57,22 @@ class EpgNotifier extends StateNotifier<EpgState> {
 
   Future<bool> syncEpg({String? overrideUrl}) async {
     final activeProfile = _ref.read(playlistProvider).activeProfile;
-    final url = overrideUrl ?? activeProfile?.epgUrl;
-    if (activeProfile == null || url == null || url.trim().isEmpty) {
+    final rawUrl = overrideUrl ?? activeProfile?.epgUrl;
+    final url = rawUrl != null ? sanitizeUrlInput(rawUrl) : '';
+    if (activeProfile == null || url.isEmpty) {
       return false;
     }
 
     final settings = _ref.read(settingsProvider);
     final ua = (activeProfile.customUserAgent?.trim().isNotEmpty ?? false)
-        ? activeProfile.customUserAgent!.trim()
-        : settings.userAgent;
+        ? sanitizeInputText(activeProfile.customUserAgent!)
+        : sanitizeInputText(settings.userAgent);
 
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final res = await http
           .get(
-            Uri.parse(url.trim()),
+            Uri.parse(url),
             headers: {
               'User-Agent': ua,
               'Accept-Encoding': 'gzip',

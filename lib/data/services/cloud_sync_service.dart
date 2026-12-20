@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart' as crypto_pkg;
 import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
+import '../../core/utils/encoding_utils.dart';
 import '../models/playlist_profile.dart';
 import '../models/sync_models.dart';
 import '../models/user_state_models.dart';
@@ -59,9 +60,9 @@ class CloudSyncService {
     return 'LUMN-${chunk()}-${chunk()}-${chunk()}';
   }
 
-  /// Normalizes user-entered or QR-scanned sync codes.
+  /// Normalizes user-entered or QR-scanned sync codes (stripping invisible BiDi marks).
   static String normalizeSyncCode(String raw) {
-    final cleaned = raw.trim().toUpperCase().replaceAll(RegExp(r'\s+'), '');
+    final cleaned = sanitizeUrlInput(raw).toUpperCase();
     if (cleaned.startsWith('LUMN-')) return cleaned;
     final alnum = cleaned.replaceAll(RegExp(r'[^A-Z0-9]'), '');
     if (alnum.length == 16 && alnum.startsWith('LUMN')) {

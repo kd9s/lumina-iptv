@@ -101,19 +101,33 @@ class PlaylistNotifier extends StateNotifier<PlaylistState> {
   }) async {
     final settings = _ref.read(settingsProvider);
     final profileId = _genId('prof');
+    final cleanServerUrl =
+        serverUrl != null ? sanitizeUrlInput(serverUrl) : null;
+    final cleanUsername =
+        username != null ? sanitizeInputText(username) : null;
+    final cleanPassword =
+        password != null ? sanitizeInputText(password) : null;
+    final cleanM3uUrl = m3uUrl != null ? sanitizeUrlInput(m3uUrl) : null;
+    final cleanEpgUrl =
+        (epgUrl != null && sanitizeUrlInput(epgUrl).isNotEmpty)
+            ? sanitizeUrlInput(epgUrl)
+            : null;
+    final cleanUa =
+        (customUserAgent != null && sanitizeInputText(customUserAgent).isNotEmpty)
+            ? sanitizeInputText(customUserAgent)
+            : null;
+
     final draft = PlaylistProfile(
       id: profileId,
-      name: name.trim(),
+      name: sanitizeInputText(name),
       type: type,
-      serverUrl: serverUrl?.trim(),
-      username: username?.trim(),
-      password: password?.trim(),
-      m3uUrl: m3uUrl?.trim(),
+      serverUrl: cleanServerUrl,
+      username: cleanUsername,
+      password: cleanPassword,
+      m3uUrl: cleanM3uUrl,
       localFileName: localFileName,
-      epgUrl: (epgUrl?.trim().isNotEmpty ?? false) ? epgUrl!.trim() : null,
-      customUserAgent: (customUserAgent?.trim().isNotEmpty ?? false)
-          ? customUserAgent!.trim()
-          : null,
+      epgUrl: cleanEpgUrl,
+      customUserAgent: cleanUa,
       createdAt: DateTime.now().millisecondsSinceEpoch,
     );
 
@@ -141,7 +155,7 @@ class PlaylistNotifier extends StateNotifier<PlaylistState> {
         }
         final ua = draft.customUserAgent ?? settings.userAgent;
         final res = await http
-            .get(Uri.parse(draft.m3uUrl!), headers: {'User-Agent': ua})
+            .get(Uri.parse(sanitizeUrlInput(draft.m3uUrl!)), headers: {'User-Agent': ua})
             .timeout(const Duration(seconds: 45));
         if (res.statusCode < 200 || res.statusCode >= 300) {
           throw Exception('HTTP ${res.statusCode}');
@@ -244,7 +258,7 @@ class PlaylistNotifier extends StateNotifier<PlaylistState> {
       } else {
         final ua = active.customUserAgent ?? settings.userAgent;
         final res = await http
-            .get(Uri.parse(active.m3uUrl!), headers: {'User-Agent': ua})
+            .get(Uri.parse(sanitizeUrlInput(active.m3uUrl!)), headers: {'User-Agent': ua})
             .timeout(const Duration(seconds: 45));
         if (res.statusCode < 200 || res.statusCode >= 300) {
           throw Exception('HTTP ${res.statusCode}');

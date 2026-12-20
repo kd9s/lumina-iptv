@@ -429,14 +429,14 @@ class _AddPlaylistDialogState extends ConsumerState<_AddPlaylistDialog> {
                   ButtonSegment(
                     value: PlaylistType.m3uUrl,
                     label: Text(
-                      'M3U URL',
+                      s.isArabic ? 'رابط M3U' : 'M3U URL',
                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                     ),
                   ),
                   ButtonSegment(
                     value: PlaylistType.m3uFile,
                     label: Text(
-                      '.m3u File',
+                      s.isArabic ? 'ملف M3U' : 'M3U File',
                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                     ),
                   ),

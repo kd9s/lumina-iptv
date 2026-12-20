@@ -1,6 +1,20 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+/// Invisible Unicode BiDi marks (RLM/LRM/ALM/isolates), zero-width chars, and BOM
+/// commonly injected by WhatsApp, Telegram, or iOS Notes when copying URLs in Arabic.
+final RegExp _invisibleBidiRegex = RegExp(
+  r'[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]',
+);
+
+/// Removes invisible directional/zero-width characters and trims whitespace.
+String sanitizeInputText(String raw) =>
+    raw.replaceAll(_invisibleBidiRegex, '').trim();
+
+/// Removes invisible directional/zero-width characters and stray whitespace from URLs.
+String sanitizeUrlInput(String raw) =>
+    raw.replaceAll(_invisibleBidiRegex, '').replaceAll(RegExp(r'\s+'), '').trim();
+
 /// Official Unicode Consortium Windows-1256 (Arabic ANSI) codepoint table for bytes 0x80..0xFF.
 const List<int> _windows1256Table = <int>[
   0x20AC, 0x067E, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, // 80-87

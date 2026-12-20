@@ -9,6 +9,7 @@ import 'package:lumina_iptv/data/models/user_state_models.dart';
 import 'package:lumina_iptv/data/services/cloud_sync_service.dart';
 import 'package:lumina_iptv/data/services/epg_parser.dart';
 import 'package:lumina_iptv/data/services/m3u_parser.dart';
+import 'package:lumina_iptv/data/services/xtream_client.dart';
 
 void main() {
   test('Decodes Arabic Windows-1256 bytes automatically and converts SRT to WebVTT RTL', () {
@@ -205,5 +206,17 @@ void main() {
     expect(decrypted.profiles.first.password, 'secret_password');
     expect(decrypted.watchHistory.first.currentSeconds, 950);
     expect(decrypted.favorites.length, 2);
+  });
+
+  test('Strips invisible Arabic BiDi marks (RLM U+200F / LRM / BOM) pasted from WhatsApp/iOS', () {
+    const pollutedUrl = '\u200Fhttp://example.xyz:2052/\u200E ';
+    final clean = XtreamClient.normalizeServerUrl(pollutedUrl);
+    expect(clean, 'http://example.xyz:2052');
+    expect(Uri.parse('$clean/player_api.php').host, 'example.xyz');
+    expect(sanitizeInputText('\u200F8754527981\u200B'), '8754527981');
+    expect(
+      CloudSyncService.normalizeSyncCode('\u200FLUMN-AB12-CD34-EF56\u200E'),
+      'LUMN-AB12-CD34-EF56',
+    );
   });
 }
