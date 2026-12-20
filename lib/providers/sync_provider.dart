@@ -40,16 +40,65 @@ class CloudSyncNotifier extends StateNotifier<CloudSyncState> {
   final LocalStorageService _storage;
   final Ref _ref;
   Timer? _autoPushTimer;
+  Timer? _periodicPullTimer;
   bool _isApplyingRemote = false;
 
   CloudSyncNotifier(this._storage, this._ref)
       : super(CloudSyncState(config: _storage.loadSyncConfig())) {
+    _startPeriodicSyncLoop();
     // Auto-pull once shortly after startup if linked
     if (state.config.isLinked && state.config.autoSync) {
       Future.delayed(const Duration(milliseconds: 900), () {
         if (mounted) syncNow(silent: true);
       });
     }
+  }
+
+  void _startPeriodicSyncLoop() {
+    _periodicPullTimer?.cancel();
+    // Periodically pull remote changes every 20 seconds so open devices stay in sync
+    _periodicPullTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted && state.config.isLinked && state.config.autoSync && !state.isSyncing) {
+        pullOnlyIfNewer();
+      }
+    });
+  }
+
+  /// Lightweight background poll: pulls remote vault and applies locally ONLY if cloud
+  /// revision advanced (avoids redundant KV writes on every 20s tick).
+  Future<void> pullOnlyIfNewer() async {
+    final cfg = state.config;
+    if (!cfg.isLinked || state.isSyncing) return;
+    try {
+      final pulled = await CloudSyncService.pull(cfg);
+      if (pulled.payload == null) return;
+      if (pulled.revision > cfg.lastRevision || cfg.lastSyncedAt == null) {
+        final localPayload = _buildLocalPayload();
+        final merged = CloudSyncService.mergePayloads(localPayload, pulled.payload!);
+        await _applyMergedPayload(merged);
+        final updatedCfg = state.config.copyWith(
+          lastSyncedAt: pulled.updatedAt > 0
+              ? pulled.updatedAt
+              : DateTime.now().millisecondsSinceEpoch,
+          lastRevision: pulled.revision,
+        );
+        await _storage.saveSyncConfig(updatedCfg);
+        if (mounted) {
+          state = state.copyWith(config: updatedCfg, clearError: true);
+        }
+      }
+    } catch (_) {
+      // Silent background poll failure — retry on next tick
+    }
+  }
+
+  /// Immediate flush (used when pausing/closing video player so exact second uploads right away).
+  Future<void> flushNow() async {
+    if (_isApplyingRemote || !state.config.isLinked || !state.config.autoSync) {
+      return;
+    }
+    _autoPushTimer?.cancel();
+    await syncNow(silent: true);
   }
 
   SyncPayload _buildLocalPayload() {
@@ -259,6 +308,7 @@ class CloudSyncNotifier extends StateNotifier<CloudSyncState> {
   @override
   void dispose() {
     _autoPushTimer?.cancel();
+    _periodicPullTimer?.cancel();
     super.dispose();
   }
 }

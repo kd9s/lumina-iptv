@@ -73,6 +73,7 @@ class WatchHistoryNotifier extends StateNotifier<List<WatchHistoryItem>> {
     PlayableMedia media, {
     required int currentSeconds,
     required int durationSeconds,
+    bool immediate = false,
   }) {
     final profileId = _ref.read(playlistProvider).activeProfileId;
     if (profileId == null) return;
@@ -102,10 +103,15 @@ class WatchHistoryNotifier extends StateNotifier<List<WatchHistoryItem>> {
     state = [entry, ...filtered].take(200).toList();
 
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 1200), () {
+    if (immediate) {
       _storage.saveWatchHistory(state);
-      _ref.read(cloudSyncProvider.notifier).notifyLocalChange();
-    });
+      _ref.read(cloudSyncProvider.notifier).flushNow();
+    } else {
+      _debounce = Timer(const Duration(milliseconds: 1200), () {
+        _storage.saveWatchHistory(state);
+        _ref.read(cloudSyncProvider.notifier).notifyLocalChange();
+      });
+    }
   }
 
   Future<void> clearAll() async {

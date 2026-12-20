@@ -26,12 +26,28 @@ class AdaptiveShell extends ConsumerStatefulWidget {
   ConsumerState<AdaptiveShell> createState() => _AdaptiveShellState();
 }
 
-class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
+class _AdaptiveShellState extends ConsumerState<AdaptiveShell>
+    with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
   bool _mobileSearchOpen = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Pull latest watch history, favorites & profiles whenever returning to the app
+      ref.read(cloudSyncProvider.notifier).pullOnlyIfNewer();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     super.dispose();
   }

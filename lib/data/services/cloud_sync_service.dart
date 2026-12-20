@@ -7,6 +7,7 @@ import '../../core/utils/encoding_utils.dart';
 import '../models/playlist_profile.dart';
 import '../models/sync_models.dart';
 import '../models/user_state_models.dart';
+import 'xtream_client.dart';
 
 class DerivedVaultKeys {
   final String vaultId;
@@ -138,6 +139,25 @@ class CloudSyncService {
     return SyncPayload.fromJson(jsonMap);
   }
 
+  /// Computes a stable cross-device signature so identical Xtream/M3U subscriptions
+  /// added independently on two devices merge into one canonical profile instead of duplicating.
+  static String profileSignature(PlaylistProfile p) {
+    if (p.type == PlaylistType.xtream &&
+        p.serverUrl != null &&
+        p.username != null) {
+      final normServer = XtreamClient.normalizeServerUrl(p.serverUrl!).toLowerCase();
+      final normUser = sanitizeInputText(p.username!).toLowerCase();
+      return 'xtream::$normServer::$normUser';
+    }
+    if (p.type == PlaylistType.m3uUrl && p.m3uUrl != null) {
+      return 'm3u_url::${sanitizeUrlInput(p.m3uUrl!).toLowerCase()}';
+    }
+    if (p.localFileName == 'lumina-demo.m3u') {
+      return 'demo::lumina-demo.m3u';
+    }
+    return 'id::${p.id}';
+  }
+
   /// Conflict-free multi-device merge combining profiles, favorites, watch history & settings.
   static SyncPayload mergePayloads(SyncPayload local, SyncPayload remote) {
     // 1. Merge deletion tombstones (newest tombstone wins)
@@ -160,61 +180,130 @@ class CloudSyncService {
     final historyClearedAt =
         max(local.metadata.historyClearedAt, remote.metadata.historyClearedAt);
 
-    // 2. Merge Playlist Profiles by ID (respecting deletions)
-    final profileMap = <String, PlaylistProfile>{};
-    for (final p in [...remote.profiles, ...local.profiles]) {
+    // 2. Merge & deduplicate Playlist Profiles by canonical signature (respecting deletions)
+    final bySig = <String, PlaylistProfile>{};
+    final idRemap = <String, String>{};
+
+    // Process oldest profiles first so the canonical profile ID stays stable across syncs
+    final allCandidates = [...remote.profiles, ...local.profiles]
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+    for (final p in allCandidates) {
       final deletedAt = mergedDeletedProfiles[p.id] ?? 0;
       final itemTs = max(p.createdAt, p.lastSyncedAt ?? 0);
       if (deletedAt >= itemTs && deletedAt > 0) continue;
 
-      final existing = profileMap[p.id];
+      final sig = profileSignature(p);
+      final existing = bySig[sig];
       if (existing == null) {
-        profileMap[p.id] = p;
+        bySig[sig] = p;
+        idRemap[p.id] = p.id;
       } else {
+        // Keep the canonical (oldest) ID, while adopting fresher metadata/counts if newer
+        idRemap[p.id] = existing.id;
         final existingTs = max(existing.createdAt, existing.lastSyncedAt ?? 0);
-        if (itemTs >= existingTs) {
-          profileMap[p.id] = p;
+        if (itemTs > existingTs) {
+          bySig[sig] = PlaylistProfile(
+            id: existing.id,
+            name: p.name,
+            type: p.type,
+            serverUrl: p.serverUrl,
+            username: p.username,
+            password: p.password,
+            m3uUrl: p.m3uUrl,
+            localFileName: p.localFileName,
+            epgUrl: p.epgUrl ?? existing.epgUrl,
+            customUserAgent: p.customUserAgent ?? existing.customUserAgent,
+            createdAt: existing.createdAt,
+            lastSyncedAt: p.lastSyncedAt ?? existing.lastSyncedAt,
+            accountInfo: p.accountInfo ?? existing.accountInfo,
+            counts: p.counts ?? existing.counts,
+          );
         }
       }
     }
+
+    final profileMap = <String, PlaylistProfile>{
+      for (final p in bySig.values) p.id: p,
+    };
     final mergedProfiles = profileMap.values.toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
-    // Active profile: preserve local active if still present, else remote, else first
-    String? activeId = local.activeProfileId;
-    if (activeId == null || !mergedProfiles.any((p) => p.id == activeId)) {
-      if (remote.activeProfileId != null &&
-          mergedProfiles.any((p) => p.id == remote.activeProfileId)) {
-        activeId = remote.activeProfileId;
+    // Active profile: remap local active ID first, then remote, else first available
+    String? activeId =
+        local.activeProfileId != null ? (idRemap[local.activeProfileId!] ?? local.activeProfileId) : null;
+    if (activeId == null || !profileMap.containsKey(activeId)) {
+      final remappedRemote = remote.activeProfileId != null
+          ? (idRemap[remote.activeProfileId!] ?? remote.activeProfileId)
+          : null;
+      if (remappedRemote != null && profileMap.containsKey(remappedRemote)) {
+        activeId = remappedRemote;
       } else {
         activeId = mergedProfiles.isNotEmpty ? mergedProfiles.first.id : null;
       }
     }
 
-    // 3. Merge Favorites by key (respecting deletions & keeping newest addedAt)
+    // 3. Merge Favorites (remapped to canonical profile ID, respecting deletions)
     final favMap = <String, FavoriteItem>{};
-    for (final f in [...remote.favorites, ...local.favorites]) {
-      final deletedAt = mergedDeletedFavs[f.key] ?? 0;
-      if (deletedAt >= f.addedAt && deletedAt > 0) continue;
-      if (!profileMap.containsKey(f.profileId)) continue;
+    for (final rawFav in [...remote.favorites, ...local.favorites]) {
+      final canonicalProfileId = idRemap[rawFav.profileId] ?? rawFav.profileId;
+      if (!profileMap.containsKey(canonicalProfileId)) continue;
 
-      final existing = favMap[f.key];
-      if (existing == null || f.addedAt > existing.addedAt) {
-        favMap[f.key] = f;
+      final canonicalKey = '$canonicalProfileId:${rawFav.kind.name}:${rawFav.itemId}';
+      final deletedAt = max(
+        mergedDeletedFavs[rawFav.key] ?? 0,
+        mergedDeletedFavs[canonicalKey] ?? 0,
+      );
+      if (deletedAt >= rawFav.addedAt && deletedAt > 0) continue;
+
+      final remapped = FavoriteItem(
+        key: canonicalKey,
+        profileId: canonicalProfileId,
+        itemId: rawFav.itemId,
+        kind: rawFav.kind,
+        addedAt: rawFav.addedAt,
+      );
+
+      final existing = favMap[canonicalKey];
+      if (existing == null || remapped.addedAt > existing.addedAt) {
+        favMap[canonicalKey] = remapped;
       }
     }
     final mergedFavorites = favMap.values.toList()
       ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
 
-    // 4. Merge Watch History by key (newest lastWatchedAt wins, respecting clearAll)
+    // 4. Merge Watch History (remapped to canonical profile ID, newest lastWatchedAt wins)
     final histMap = <String, WatchHistoryItem>{};
-    for (final h in [...remote.watchHistory, ...local.watchHistory]) {
-      if (h.lastWatchedAt <= historyClearedAt) continue;
-      if (!profileMap.containsKey(h.profileId)) continue;
+    for (final rawHist in [...remote.watchHistory, ...local.watchHistory]) {
+      if (rawHist.lastWatchedAt <= historyClearedAt) continue;
+      final canonicalProfileId = idRemap[rawHist.profileId] ?? rawHist.profileId;
+      if (!profileMap.containsKey(canonicalProfileId)) continue;
 
-      final existing = histMap[h.key];
-      if (existing == null || h.lastWatchedAt > existing.lastWatchedAt) {
-        histMap[h.key] = h;
+      final canonicalKey = '$canonicalProfileId:${rawHist.kind.name}:${rawHist.itemId}';
+      final remapped = WatchHistoryItem(
+        key: canonicalKey,
+        profileId: canonicalProfileId,
+        itemId: rawHist.itemId,
+        kind: rawHist.kind,
+        title: rawHist.title,
+        subtitle: rawHist.subtitle,
+        poster: rawHist.poster,
+        url: rawHist.url,
+        fallbackUrl: rawHist.fallbackUrl,
+        currentSeconds: rawHist.currentSeconds,
+        durationSeconds: rawHist.durationSeconds,
+        lastWatchedAt: rawHist.lastWatchedAt,
+        categoryName: rawHist.categoryName,
+        tvgId: rawHist.tvgId,
+        epgChannelId: rawHist.epgChannelId,
+        streamId: rawHist.streamId,
+        userAgent: rawHist.userAgent,
+        referer: rawHist.referer,
+      );
+
+      final existing = histMap[canonicalKey];
+      if (existing == null || remapped.lastWatchedAt > existing.lastWatchedAt) {
+        histMap[canonicalKey] = remapped;
       }
     }
     final mergedHistory = histMap.values.toList()

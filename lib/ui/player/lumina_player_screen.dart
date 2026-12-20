@@ -58,6 +58,7 @@ class _LuminaPlayerScreenState extends ConsumerState<LuminaPlayerScreen> {
   late Player _player;
   late VideoController _videoController;
   late PlayableMedia _media;
+  late final WatchHistoryNotifier _historyNotifier;
 
   final FocusNode _keyboardFocus = FocusNode();
   final List<StreamSubscription<dynamic>> _subs = [];
@@ -109,6 +110,7 @@ class _LuminaPlayerScreenState extends ConsumerState<LuminaPlayerScreen> {
   void initState() {
     super.initState();
     _media = widget.initialMedia;
+    _historyNotifier = ref.read(watchHistoryProvider.notifier);
     final settings = ref.read(settingsProvider);
     _fitMode = settings.defaultAspectFit;
     _hwAccel = settings.hardwareAcceleration;
@@ -135,7 +137,18 @@ class _LuminaPlayerScreenState extends ConsumerState<LuminaPlayerScreen> {
 
     _subs.addAll([
       _player.stream.playing.listen((v) {
-        if (mounted) setState(() => _isPlaying = v);
+        if (!mounted) return;
+        final wasPlaying = _isPlaying;
+        setState(() => _isPlaying = v);
+        // Flush exact timestamp immediately when pausing a movie/episode
+        if (wasPlaying && !v && _media.kind != PlayableKind.live) {
+          ref.read(watchHistoryProvider.notifier).recordProgress(
+                _media,
+                currentSeconds: _position.inSeconds,
+                durationSeconds: _duration.inSeconds,
+                immediate: true,
+              );
+        }
       }),
       _player.stream.buffering.listen((v) {
         if (mounted) setState(() => _isBuffering = v);
@@ -260,11 +273,12 @@ class _LuminaPlayerScreenState extends ConsumerState<LuminaPlayerScreen> {
       _duration = Duration.zero;
     });
 
-    // Record watch history entry immediately (important for Live TV)
+    // Record watch history entry immediately and trigger sync
     ref.read(watchHistoryProvider.notifier).recordProgress(
           _media,
           currentSeconds: _media.resumeSeconds,
           durationSeconds: 0,
+          immediate: true,
         );
 
     await _openUrl(
@@ -586,6 +600,13 @@ class _LuminaPlayerScreenState extends ConsumerState<LuminaPlayerScreen> {
 
   @override
   void dispose() {
+    // Immediately flush final playback position to local storage & cloud sync on player exit
+    _historyNotifier.recordProgress(
+      _media,
+      currentSeconds: _position.inSeconds,
+      durationSeconds: _duration.inSeconds,
+      immediate: true,
+    );
     _hideControlsTimer?.cancel();
     _gestureHudTimer?.cancel();
     _keyboardFocus.dispose();

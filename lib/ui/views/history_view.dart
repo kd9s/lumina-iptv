@@ -15,10 +15,11 @@ class HistoryView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
     final playlistState = ref.watch(playlistProvider);
-    final items = ref
-        .watch(watchHistoryProvider)
+    final allHistory = ref.watch(watchHistoryProvider);
+    final activeItems = allHistory
         .where((h) => h.profileId == playlistState.activeProfileId)
         .toList();
+    final items = activeItems.isNotEmpty ? activeItems : allHistory;
 
     return ListView(
       padding: const EdgeInsets.all(20),

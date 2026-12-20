@@ -219,4 +219,76 @@ void main() {
       'LUMN-AB12-CD34-EF56',
     );
   });
+
+  test('Deduplicates same Xtream subscription added on two devices and remaps movie watch history', () {
+    const winProfile = PlaylistProfile(
+      id: 'prof-win-100',
+      name: 'Saleh PC',
+      type: PlaylistType.xtream,
+      serverUrl: 'http://subspro.xyz:2052',
+      username: 'user875',
+      password: 'pw',
+      createdAt: 1000,
+    );
+    const iosProfile = PlaylistProfile(
+      id: 'prof-ios-200',
+      name: 'Saleh iPhone',
+      type: PlaylistType.xtream,
+      serverUrl: 'http://subspro.xyz:2052/',
+      username: 'user875',
+      password: 'pw',
+      createdAt: 2000,
+    );
+
+    final windowsLocal = SyncPayload(
+      updatedAt: 2500,
+      profiles: const [winProfile],
+      activeProfileId: 'prof-win-100',
+      favorites: const [],
+      watchHistory: const [],
+      settings: const AppSettings(),
+      metadata: const SyncMetadata(),
+    );
+
+    final iphoneRemote = SyncPayload(
+      updatedAt: 3500,
+      profiles: const [iosProfile],
+      activeProfileId: 'prof-ios-200',
+      favorites: const [
+        FavoriteItem(
+          key: 'prof-ios-200:movie:xt-vod-99',
+          profileId: 'prof-ios-200',
+          itemId: 'xt-vod-99',
+          kind: MediaKind.movie,
+          addedAt: 3200,
+        ),
+      ],
+      watchHistory: const [
+        WatchHistoryItem(
+          key: 'prof-ios-200:movie:xt-vod-99',
+          profileId: 'prof-ios-200',
+          itemId: 'xt-vod-99',
+          kind: PlayableKind.movie,
+          title: 'Interstellar',
+          url: 'http://subspro.xyz:2052/movie/user875/pw/99.mp4',
+          currentSeconds: 1425,
+          durationSeconds: 7200,
+          lastWatchedAt: 3400,
+        ),
+      ],
+      settings: const AppSettings(),
+      metadata: const SyncMetadata(),
+    );
+
+    final merged = CloudSyncService.mergePayloads(windowsLocal, iphoneRemote);
+    expect(merged.profiles.length, 1);
+    expect(merged.profiles.first.id, 'prof-win-100');
+    expect(merged.activeProfileId, 'prof-win-100');
+    expect(merged.watchHistory.length, 1);
+    expect(merged.watchHistory.first.profileId, 'prof-win-100');
+    expect(merged.watchHistory.first.title, 'Interstellar');
+    expect(merged.watchHistory.first.currentSeconds, 1425);
+    expect(merged.favorites.length, 1);
+    expect(merged.favorites.first.profileId, 'prof-win-100');
+  });
 }

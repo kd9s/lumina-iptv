@@ -20,10 +20,13 @@ class HomeView extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final parentalUnlocked = ref.watch(parentalUnlockedProvider);
     final globalSearch = ref.watch(globalSearchProvider).trim().toLowerCase();
-    final history = ref
-        .watch(watchHistoryProvider)
+    final allHistory = ref.watch(watchHistoryProvider);
+    final activeHistory = allHistory
         .where((h) => h.profileId == playlistState.activeProfileId)
-        .take(10)
+        .toList();
+    // Show active profile's history, falling back to any synced history so watched movies always show up
+    final history = (activeHistory.isNotEmpty ? activeHistory : allHistory)
+        .take(12)
         .toList();
     final favorites = ref
         .watch(favoritesProvider)
