@@ -7,6 +7,7 @@ import '../../data/models/playlist_profile.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/playlist_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../providers/sync_provider.dart';
 import '../../providers/user_data_provider.dart';
 import '../views/epg_guide_view.dart';
 import '../views/favorites_view.dart';
@@ -64,6 +65,7 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
     final activeTab = ref.watch(activeTabProvider);
     final playlistState = ref.watch(playlistProvider);
     final settings = ref.watch(settingsProvider);
+    final syncState = ref.watch(cloudSyncProvider);
     final parentalUnlocked = ref.watch(parentalUnlockedProvider);
     final collapsed = ref.watch(sidebarCollapsedProvider);
 
@@ -78,6 +80,7 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
             activeTab: activeTab,
             playlistState: playlistState,
             settingsLang: settings.language,
+            syncState: syncState,
             parentalUnlocked: settings.parentalControl.enabled && parentalUnlocked,
           );
         }
@@ -87,6 +90,7 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
           activeTab: activeTab,
           playlistState: playlistState,
           settingsLang: settings.language,
+          syncState: syncState,
           parentalUnlocked: settings.parentalControl.enabled && parentalUnlocked,
           collapsed: collapsed || screenClass == ScreenClass.tablet,
         );
@@ -99,6 +103,7 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
     required NavTab activeTab,
     required PlaylistState playlistState,
     required String settingsLang,
+    required CloudSyncState syncState,
     required bool parentalUnlocked,
     required bool collapsed,
   }) {
@@ -261,6 +266,40 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
                     ),
                     const SizedBox(width: 8),
                   ],
+                  IconButton(
+                    onPressed: syncState.isSyncing
+                        ? null
+                        : () {
+                            if (syncState.config.isLinked) {
+                              ref.read(cloudSyncProvider.notifier).syncNow();
+                            } else {
+                              ref.read(activeTabProvider.notifier).state =
+                                  NavTab.settings;
+                            }
+                          },
+                    tooltip: syncState.config.isLinked
+                        ? s.t('sync.syncNow')
+                        : s.t('sync.title'),
+                    icon: syncState.isSyncing
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: CinemaColors.emerald,
+                            ),
+                          )
+                        : Icon(
+                            syncState.config.isLinked
+                                ? Icons.cloud_done_rounded
+                                : Icons.cloud_off_rounded,
+                            size: 19,
+                            color: syncState.config.isLinked
+                                ? CinemaColors.emerald
+                                : CinemaColors.textMuted,
+                          ),
+                  ),
+                  const SizedBox(width: 4),
                   OutlinedButton.icon(
                     onPressed: () => ref
                         .read(settingsProvider.notifier)
@@ -440,6 +479,7 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
     required NavTab activeTab,
     required PlaylistState playlistState,
     required String settingsLang,
+    required CloudSyncState syncState,
     required bool parentalUnlocked,
   }) {
     final bottomTabs = [NavTab.home, NavTab.live, NavTab.movies, NavTab.series];
@@ -495,6 +535,35 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
                   ref.read(parentalUnlockedProvider.notifier).state = false,
               icon: const Icon(Icons.lock_open_rounded, color: CinemaColors.gold),
             ),
+          IconButton(
+            onPressed: syncState.isSyncing
+                ? null
+                : () {
+                    if (syncState.config.isLinked) {
+                      ref.read(cloudSyncProvider.notifier).syncNow();
+                    } else {
+                      ref.read(activeTabProvider.notifier).state = NavTab.settings;
+                    }
+                  },
+            tooltip: s.t('sync.title'),
+            icon: syncState.isSyncing
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: CinemaColors.emerald,
+                    ),
+                  )
+                : Icon(
+                    syncState.config.isLinked
+                        ? Icons.cloud_done_rounded
+                        : Icons.cloud_sync_rounded,
+                    color: syncState.config.isLinked
+                        ? CinemaColors.emerald
+                        : CinemaColors.textSecondary,
+                  ),
+          ),
           TextButton(
             onPressed: () => ref
                 .read(settingsProvider.notifier)

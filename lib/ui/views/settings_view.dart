@@ -8,6 +8,7 @@ import '../../data/models/user_state_models.dart';
 import '../../providers/playlist_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/storage_provider.dart';
+import '../widgets/cloud_sync_card.dart';
 
 class SettingsView extends ConsumerStatefulWidget {
   const SettingsView({super.key});
@@ -64,6 +65,10 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 18),
+
+            // 0. Cloud Sync Across Devices (Windows <-> iPhone/iPad) + Offline Backup
+            const CloudSyncCard(),
+            const SizedBox(height: 14),
 
             // 1. Language (Arabic RTL / English LTR)
             _sectionCard(

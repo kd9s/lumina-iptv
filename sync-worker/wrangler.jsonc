@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lumina-iptv-sync",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-20",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "LUMINA_SYNC_KV",
+      "id": "893d2e377ed4402bb32a91b9d79cf255"
+    }
+  ]
+}

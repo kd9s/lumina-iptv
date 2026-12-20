@@ -5,6 +5,7 @@ import '../data/models/user_state_models.dart';
 import '../data/services/local_storage_service.dart';
 import 'playlist_provider.dart';
 import 'storage_provider.dart';
+import 'sync_provider.dart';
 
 class FavoritesNotifier extends StateNotifier<List<FavoriteItem>> {
   final LocalStorageService _storage;
@@ -24,8 +25,13 @@ class FavoritesNotifier extends StateNotifier<List<FavoriteItem>> {
     if (profileId == null) return;
     final key = '$profileId:${kind.name}:$itemId';
     final exists = state.any((f) => f.key == key);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final meta = _storage.loadSyncMetadata();
+    final deletedFavs = Map<String, int>.from(meta.deletedFavorites);
+
     if (exists) {
       state = state.where((f) => f.key != key).toList();
+      deletedFavs[key] = now;
     } else {
       state = [
         FavoriteItem(
@@ -33,12 +39,20 @@ class FavoritesNotifier extends StateNotifier<List<FavoriteItem>> {
           profileId: profileId,
           itemId: itemId,
           kind: kind,
-          addedAt: DateTime.now().millisecondsSinceEpoch,
+          addedAt: now,
         ),
         ...state,
       ];
+      deletedFavs.remove(key);
     }
     await _storage.saveFavorites(state);
+    await _storage.saveSyncMetadata(meta.copyWith(deletedFavorites: deletedFavs));
+    _ref.read(cloudSyncProvider.notifier).notifyLocalChange();
+  }
+
+  Future<void> applyFromSync(List<FavoriteItem> items) async {
+    state = items;
+    await _storage.saveFavorites(items);
   }
 }
 
@@ -90,6 +104,7 @@ class WatchHistoryNotifier extends StateNotifier<List<WatchHistoryItem>> {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 1200), () {
       _storage.saveWatchHistory(state);
+      _ref.read(cloudSyncProvider.notifier).notifyLocalChange();
     });
   }
 
@@ -97,6 +112,17 @@ class WatchHistoryNotifier extends StateNotifier<List<WatchHistoryItem>> {
     _debounce?.cancel();
     state = [];
     await _storage.saveWatchHistory(const []);
+    final meta = _storage.loadSyncMetadata();
+    await _storage.saveSyncMetadata(
+      meta.copyWith(historyClearedAt: DateTime.now().millisecondsSinceEpoch),
+    );
+    _ref.read(cloudSyncProvider.notifier).notifyLocalChange();
+  }
+
+  Future<void> applyFromSync(List<WatchHistoryItem> items) async {
+    _debounce?.cancel();
+    state = items;
+    await _storage.saveWatchHistory(items);
   }
 
   @override

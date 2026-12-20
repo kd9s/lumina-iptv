@@ -12,6 +12,7 @@ import '../data/services/xtream_client.dart';
 import 'epg_provider.dart';
 import 'settings_provider.dart';
 import 'storage_provider.dart';
+import 'sync_provider.dart';
 
 class PlaylistState {
   final List<PlaylistProfile> profiles;
@@ -188,6 +189,7 @@ class PlaylistNotifier extends StateNotifier<PlaylistState> {
       if (finalized.epgUrl != null && finalized.epgUrl!.isNotEmpty) {
         _ref.read(epgProvider.notifier).syncEpg(overrideUrl: finalized.epgUrl);
       }
+      _ref.read(cloudSyncProvider.notifier).notifyLocalChange();
 
       return null;
     } catch (e) {
@@ -293,6 +295,11 @@ class PlaylistNotifier extends StateNotifier<PlaylistState> {
 
     await _storage.saveProfiles(nextProfiles, nextActive);
     await _storage.deleteProfileCache(profileId);
+    final meta = _storage.loadSyncMetadata();
+    final delMap = Map<String, int>.from(meta.deletedProfiles);
+    delMap[profileId] = DateTime.now().millisecondsSinceEpoch;
+    await _storage.saveSyncMetadata(meta.copyWith(deletedProfiles: delMap));
+    _ref.read(cloudSyncProvider.notifier).notifyLocalChange();
 
     state = state.copyWith(
       profiles: nextProfiles,
@@ -422,6 +429,38 @@ class PlaylistNotifier extends StateNotifier<PlaylistState> {
       isSyncing: false,
       clearError: true,
     );
+    _ref.read(cloudSyncProvider.notifier).notifyLocalChange();
+  }
+
+  /// Applies merged remote profiles without re-triggering an upload loop,
+  /// and automatically hydrates or fetches the active catalog if missing locally.
+  Future<void> applyFromSync(
+    List<PlaylistProfile> syncedProfiles,
+    String? syncedActiveId,
+  ) async {
+    final prevActiveId = state.activeProfileId;
+    await _storage.saveProfiles(syncedProfiles, syncedActiveId);
+
+    state = state.copyWith(
+      profiles: syncedProfiles,
+      activeProfileId: syncedActiveId,
+      clearActiveProfile: syncedActiveId == null,
+      clearCatalog: syncedActiveId == null,
+    );
+
+    if (syncedActiveId != null &&
+        (state.catalog == null || prevActiveId != syncedActiveId)) {
+      final cached = await _storage.loadCatalogCache(syncedActiveId);
+      await _ref.read(epgProvider.notifier).loadCachedForProfile(syncedActiveId);
+      if (cached != null) {
+        state = state.copyWith(catalog: cached);
+      } else {
+        final target = state.activeProfile;
+        if (target != null && target.type != PlaylistType.m3uFile) {
+          await refreshActivePlaylist();
+        }
+      }
+    }
   }
 }
 

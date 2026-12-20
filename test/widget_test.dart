@@ -2,6 +2,11 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumina_iptv/core/utils/crypto_utils.dart';
 import 'package:lumina_iptv/core/utils/encoding_utils.dart';
+import 'package:lumina_iptv/data/models/media_models.dart';
+import 'package:lumina_iptv/data/models/playlist_profile.dart';
+import 'package:lumina_iptv/data/models/sync_models.dart';
+import 'package:lumina_iptv/data/models/user_state_models.dart';
+import 'package:lumina_iptv/data/services/cloud_sync_service.dart';
 import 'package:lumina_iptv/data/services/epg_parser.dart';
 import 'package:lumina_iptv/data/services/m3u_parser.dart';
 
@@ -94,5 +99,111 @@ void main() {
     expect(hashPin('1234'), isNot(hashPin('4321')));
     expect(formatDurationSeconds(3661), '1:01:01');
     expect(formatDurationSeconds(75), '01:15');
+  });
+
+  test('End-to-end encrypts/decrypts SyncPayload with AES-256-GCM and merges multi-device state cleanly', () async {
+    final code = CloudSyncService.generateSyncCode();
+    expect(CloudSyncService.isValidSyncCode(code), isTrue);
+
+    final keys = await CloudSyncService.deriveKeys(code);
+    expect(keys.vaultId.length, 64);
+    expect(keys.authToken.length, 64);
+    expect(keys.vaultId, isNot(keys.authToken));
+
+    const profA = PlaylistProfile(
+      id: 'p1',
+      name: 'VIP IPTV',
+      type: PlaylistType.xtream,
+      serverUrl: 'http://iptv.local:8080',
+      username: 'user1',
+      password: 'secret_password',
+      createdAt: 1000,
+    );
+    const profDeleted = PlaylistProfile(
+      id: 'p2',
+      name: 'Old List',
+      type: PlaylistType.m3uUrl,
+      m3uUrl: 'http://old.local/list.m3u',
+      createdAt: 1000,
+    );
+
+    final local = SyncPayload(
+      updatedAt: 2000,
+      profiles: const [profA, profDeleted],
+      activeProfileId: 'p1',
+      favorites: const [
+        FavoriteItem(
+          key: 'p1:live:ch1',
+          profileId: 'p1',
+          itemId: 'ch1',
+          kind: MediaKind.live,
+          addedAt: 1500,
+        ),
+      ],
+      watchHistory: const [
+        WatchHistoryItem(
+          key: 'p1:movie:m1',
+          profileId: 'p1',
+          itemId: 'm1',
+          kind: PlayableKind.movie,
+          title: 'Movie A',
+          url: 'http://iptv.local/m1.mp4',
+          currentSeconds: 120,
+          durationSeconds: 3600,
+          lastWatchedAt: 1500,
+        ),
+      ],
+      settings: const AppSettings(language: 'ar'),
+      metadata: const SyncMetadata(settingsUpdatedAt: 1500),
+    );
+
+    // Device 2 deleted profDeleted, added favorite ch2, watched Movie A further to 950s!
+    final remote = SyncPayload(
+      updatedAt: 3000,
+      profiles: const [profA],
+      activeProfileId: 'p1',
+      favorites: const [
+        FavoriteItem(
+          key: 'p1:live:ch2',
+          profileId: 'p1',
+          itemId: 'ch2',
+          kind: MediaKind.live,
+          addedAt: 2500,
+        ),
+      ],
+      watchHistory: const [
+        WatchHistoryItem(
+          key: 'p1:movie:m1',
+          profileId: 'p1',
+          itemId: 'm1',
+          kind: PlayableKind.movie,
+          title: 'Movie A',
+          url: 'http://iptv.local/m1.mp4',
+          currentSeconds: 950,
+          durationSeconds: 3600,
+          lastWatchedAt: 2800,
+        ),
+      ],
+      settings: const AppSettings(language: 'en'),
+      metadata: const SyncMetadata(
+        deletedProfiles: {'p2': 2200},
+        settingsUpdatedAt: 2600,
+      ),
+    );
+
+    final merged = CloudSyncService.mergePayloads(local, remote);
+    expect(merged.profiles.map((p) => p.id), ['p1']);
+    expect(merged.favorites.map((f) => f.itemId).toSet(), {'ch1', 'ch2'});
+    expect(merged.watchHistory.first.currentSeconds, 950);
+    expect(merged.settings.language, 'en');
+
+    // Encrypt & verify ciphertext hides credentials, then decrypt cleanly
+    final envelope = await CloudSyncService.encryptPayload(merged, keys.encryptionKey);
+    expect(envelope['ciphertext'].toString().contains('secret_password'), isFalse);
+
+    final decrypted = await CloudSyncService.decryptEnvelope(envelope, keys.encryptionKey);
+    expect(decrypted.profiles.first.password, 'secret_password');
+    expect(decrypted.watchHistory.first.currentSeconds, 950);
+    expect(decrypted.favorites.length, 2);
   });
 }

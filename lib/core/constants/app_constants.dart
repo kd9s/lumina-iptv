@@ -4,6 +4,8 @@ class AppConstants {
   static const String appNameEn = 'Lumina IPTV';
   static const String appNameAr = 'لومينا IPTV';
   static const String defaultUserAgent = 'VLC/3.0.20 LibVLC/3.0.20';
+  static const String defaultSyncEndpoint =
+      'https://lumina-iptv-sync.killua4113.workers.dev';
 
   static const List<double> playbackSpeeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 

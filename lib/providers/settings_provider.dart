@@ -3,15 +3,27 @@ import '../core/utils/crypto_utils.dart';
 import '../data/models/user_state_models.dart';
 import '../data/services/local_storage_service.dart';
 import 'storage_provider.dart';
+import 'sync_provider.dart';
 
 class SettingsNotifier extends StateNotifier<AppSettings> {
   final LocalStorageService _storage;
+  final Ref _ref;
 
-  SettingsNotifier(this._storage) : super(_storage.loadSettings());
+  SettingsNotifier(this._storage, this._ref) : super(_storage.loadSettings());
 
   Future<void> update(AppSettings next) async {
     state = next;
     await _storage.saveSettings(next);
+    final meta = _storage.loadSyncMetadata();
+    await _storage.saveSyncMetadata(
+      meta.copyWith(settingsUpdatedAt: DateTime.now().millisecondsSinceEpoch),
+    );
+    _ref.read(cloudSyncProvider.notifier).notifyLocalChange();
+  }
+
+  Future<void> applyFromSync(AppSettings synced) async {
+    state = synced;
+    await _storage.saveSettings(synced);
   }
 
   Future<void> setLanguage(String lang) => update(state.copyWith(language: lang));
@@ -75,7 +87,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 }
 
 final settingsProvider = StateNotifierProvider<SettingsNotifier, AppSettings>((ref) {
-  return SettingsNotifier(ref.watch(localStorageProvider));
+  return SettingsNotifier(ref.watch(localStorageProvider), ref);
 });
 
 /// Session-only unlock state for parental control categories.

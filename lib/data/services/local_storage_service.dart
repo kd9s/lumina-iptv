@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/epg_models.dart';
 import '../models/media_models.dart';
 import '../models/playlist_profile.dart';
+import '../models/sync_models.dart';
 import '../models/user_state_models.dart';
 
 class LocalStorageService {
@@ -14,6 +15,8 @@ class LocalStorageService {
   static const String _keyFavorites = 'favorites';
   static const String _keyWatchHistory = 'watch_history';
   static const String _keySettings = 'settings';
+  static const String _keySyncConfig = 'sync_config';
+  static const String _keySyncMeta = 'sync_meta';
 
   late final Box<String> _box;
   Directory? _cacheDir;
@@ -110,6 +113,39 @@ class LocalStorageService {
 
   Future<void> saveSettings(AppSettings settings) async {
     await _box.put(_keySettings, jsonEncode(settings.toJson()));
+  }
+
+  // ── Cloud Sync Config & Tombstones ──────────────────────────────────────────
+  SyncConfig loadSyncConfig() {
+    final raw = _box.get(_keySyncConfig);
+    if (raw == null || raw.isEmpty) return const SyncConfig();
+    try {
+      return SyncConfig.fromJson(
+        Map<String, dynamic>.from(jsonDecode(raw) as Map),
+      );
+    } catch (_) {
+      return const SyncConfig();
+    }
+  }
+
+  Future<void> saveSyncConfig(SyncConfig config) async {
+    await _box.put(_keySyncConfig, jsonEncode(config.toJson()));
+  }
+
+  SyncMetadata loadSyncMetadata() {
+    final raw = _box.get(_keySyncMeta);
+    if (raw == null || raw.isEmpty) return const SyncMetadata();
+    try {
+      return SyncMetadata.fromJson(
+        Map<String, dynamic>.from(jsonDecode(raw) as Map),
+      );
+    } catch (_) {
+      return const SyncMetadata();
+    }
+  }
+
+  Future<void> saveSyncMetadata(SyncMetadata meta) async {
+    await _box.put(_keySyncMeta, jsonEncode(meta.toJson()));
   }
 
   // ── Large Disk Cache (Catalogs & EPG) ───────────────────────────────────────
